@@ -1,0 +1,63 @@
+x-admin: &admin
+  ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+
+services:
+  songloft:
+    image: songloft/songloft:${SONGLOFT_VERSION:-2.13.15}
+    restart: unless-stopped
+    environment:
+      <<: *admin
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Asia/Shanghai
+      GOMEMLIMIT: 192MiB
+      GOMAXPROCS: "2"
+    ports:
+      - "127.0.0.1:${ADMIN_PORT:-58091}:58091"
+    volumes:
+      - data:/app/data
+      - music:/app/music
+    mem_limit: 384m
+    cpus: 1.0
+    logging: &logs
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
+
+  bridge:
+    image: ${BRIDGE_IMAGE:-ghcr.io/sfm1500/jiating-xiaoai:latest}
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - songloft
+    environment:
+      <<: *admin
+      PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
+      JIATING_URL: ${JIATING_URL:?set JIATING_URL in .env}
+      JIATING_TOKEN: ${JIATING_TOKEN:?set JIATING_TOKEN in .env}
+      DIRECT_PLAY: "${DIRECT_PLAY:-true}"
+      SONGLOFT_URL: http://songloft:58091
+      BRIDGE_URL: http://bridge:8091
+      GOMEMLIMIT: 48MiB
+      GOMAXPROCS: "1"
+    ports:
+      - "127.0.0.1:${PLAY_PORT:-18090}:8090"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    mem_limit: 128m
+    cpus: 0.75
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "/app/bridge", "health"]
+      interval: 30s
+      timeout: 4s
+      retries: 3
+      start_period: 60s
+    logging: *logs
+
+volumes:
+  data:
+  music:
