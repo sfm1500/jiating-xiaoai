@@ -28,10 +28,10 @@ jobs:
       JIATING_URL: https://music.example.com
       BRIDGE_IMAGE: local/jiating-xiaoai:test
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: '1.26.x'
           cache: false
@@ -62,7 +62,7 @@ jobs:
       contents: write
       packages: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Build single-platform image
@@ -82,14 +82,30 @@ jobs:
         run: |
           [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           archive=jiating-xiaoai-linux-amd64.tar.gz
+          set -o pipefail
           docker save "$IMAGE:latest" "$IMAGE:$GITHUB_SHA" | gzip -1 > "$archive"
           sha256sum "$archive" > "$archive.sha256"
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" --jq .object.sha)" = "$GITHUB_SHA"
+            gh release view "$VERSION" --json assets --jq '.assets[].name' | grep -Fx "$archive"
+            gh release view "$VERSION" --json assets --jq '.assets[].name' | grep -Fx "$archive.sha256"
+            exit 0
+          fi
           gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" \
             --notes 'Linux amd64 · 解压导入命令和部署说明见 README。' "$archive" "$archive.sha256"
       - name: Push image to GHCR
+        timeout-minutes: 3
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:$GITHUB_SHA"
-          docker push "$IMAGE:latest"
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y skopeo
+          fi
+          skopeo copy --retry-times 2 "docker-daemon:$IMAGE:$GITHUB_SHA" "docker://$IMAGE:$GITHUB_SHA"
+          skopeo copy --retry-times 2 "docker://$IMAGE:$GITHUB_SHA" "docker://$IMAGE:latest"
+      - name: Check unauthenticated pull
+        run: |
+          docker logout ghcr.io
+          docker buildx imagetools inspect "$IMAGE:latest"
