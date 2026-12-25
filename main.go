@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -157,7 +158,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	lib := newLibrary(origin("JIATING_URL", true), os.Getenv("JIATING_TOKEN"))
-	if !strings.HasPrefix(lib.token, "jt_") || len(lib.token) != 46 {
+	if !regexp.MustCompile(`^jt_[A-Za-z0-9_-]{43}$`).MatchString(lib.token) {
 		log.Fatal("set JIATING_TOKEN to the raw device token")
 	}
 	b := newBridge(origin("PUBLIC_URL", true), lib)
